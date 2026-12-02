@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using SurgiTwin.Simulation.Navigation;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -86,6 +87,15 @@ namespace SurgiTwin.Simulation.Core
 
             var openings = new List<Opening> { new Opening(Vector3.down, ureterRadius) };
             for (int i = 0; i < 3; i++) openings.Add(new Opening(CalyxDirs[i], calyxRadius));
+
+            // ---------- Centerline for the scope (added in Step 3) ----------
+            var centerline = GetComponent<CenterlinePath>();
+            if (centerline == null) centerline = gameObject.AddComponent<CenterlinePath>();
+            var scopePath = new List<Vector3>(ureterPts) { pelvisCenter };
+            centerline.SetLocalPoints(scopePath);
+         #if UNITY_EDITOR
+            EditorUtility.SetDirty(centerline);
+         #endif
 
             MakePart("Ureter", BuildTube(ureterPts, ureterRadii, "Ureter"), wallMat, anatomyLayer, Vector3.zero);
             MakePart("RenalPelvis", SaveMesh(BuildHoledSphere(pelvisRadius, openings), "RenalPelvis"),
