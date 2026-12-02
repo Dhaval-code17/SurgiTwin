@@ -10,9 +10,11 @@ using UnityEditor.SceneManagement;
 namespace SurgiTwin.Simulation.Instruments
 {
     /// <summary>
-    /// Flexible ureteroscope, version 1: the tip moves along the centerline.
-    ///   W / S = advance / withdraw      A / D = roll      Shift = fine      Space = stop
+    /// Flexible ureteroscope, version 2: shaft follows the centerline, the last part of it bends.
+    ///   W / S = advance / withdraw      A / D = roll      Up / Down = bend tip
+    ///   C = straighten tip              Shift = fine      Space = stop moving
     /// Child "Tip" always sits exactly at the scope tip (Member 3 attaches the camera to it).
+    /// "Depth" = path distance of the tip when the tip is straight.
     /// </summary>
     public class ScopeController : MonoBehaviour, IInstrumentStateProvider
     {
@@ -28,13 +30,21 @@ namespace SurgiTwin.Simulation.Instruments
         [Range(0.05f, 1f)] public float fineMultiplier = 0.2f;
         public float startDepth = 0f;           // 0 = at the ureter opening
         public float minDepth = -0.05f;         // how far it can be pulled back outside the body
-        public float extraDepthBeyondEnd = 0f;
+        public float depthBeyondEnd = 0.010f;   // how far past the path end (into the pelvis) it may go
+
+        [Header("Tip articulation")]
+        public float bendLength = 0.025f;       // length of the bending section (2.5 cm)
+        public float maxArticulation = 180f;    // degrees, each direction
+        public float articulationSpeed = 60f;   // degrees per second
 
         [Header("Keys (configurable)")]
         public Key advanceKey = Key.W;
         public Key retractKey = Key.S;
         public Key rollLeftKey = Key.A;
         public Key rollRightKey = Key.D;
+        public Key bendUpKey = Key.UpArrow;
+        public Key bendDownKey = Key.DownArrow;
+        public Key straightenKey = Key.C;
         public Key stopKey = Key.Space;
         public Key fineKey = Key.LeftShift;
 
@@ -45,10 +55,11 @@ namespace SurgiTwin.Simulation.Instruments
 
         public InstrumentState State { get; private set; }
         public float Depth { get { return depth; } }
-        public float MaxDepth { get { return path != null ? path.Length + extraDepthBeyondEnd : 0f; } }
+        public float Articulation { get { return articulation; } }
+        public float MaxDepth { get { return path != null ? path.Length + depthBeyondEnd : 0f; } }
 
-        float depth, speed, rollDeg;
-        float lastShaftDepth = float.NaN;
+        float depth, speed, rollDeg, articulation;
+        float lastDepth = float.NaN, lastArt = float.NaN, lastRoll = float.NaN;
 
         void Awake()
         {
@@ -70,8 +81,8 @@ namespace SurgiTwin.Simulation.Instruments
             if (path == null || !path.IsValid || tip == null || shaft == null) return;
 
             float dt = Time.deltaTime;
-            float move = 0f, roll = 0f;
-            bool stop = false, fine = false;
+            float move = 0f, roll = 0f, bend = 0f;
+            bool stop = false, fine = false, straighten = false;
 
             Keyboard kb = Keyboard.current;
             if (inputEnabled && kb != null)
@@ -80,11 +91,16 @@ namespace SurgiTwin.Simulation.Instruments
                 if (kb[retractKey].isPressed) move -= 1f;
                 if (kb[rollRightKey].isPressed) roll += 1f;
                 if (kb[rollLeftKey].isPressed) roll -= 1f;
+                if (kb[bendUpKey].isPressed) bend += 1f;
+                if (kb[bendDownKey].isPressed) bend -= 1f;
+                straighten = kb[straightenKey].isPressed;
                 stop = kb[stopKey].isPressed;
                 fine = kb[fineKey].isPressed;
             }
 
             float mult = fine ? fineMultiplier : 1f;
+
+            // --- advance / withdraw (smooth acceleration) ---
             float target = stop ? 0f : move * advanceSpeed * mult;
             speed = stop ? 0f : Mathf.MoveTowards(speed, target, acceleration * dt);
 
@@ -94,23 +110,40 @@ namespace SurgiTwin.Simulation.Instruments
             if (newDepth < minDepth) { newDepth = minDepth; speed = 0f; }
             depth = newDepth;
 
+            // --- roll ---
             rollDeg = Mathf.Repeat(rollDeg + roll * rollSpeed * mult * dt, 360f);
+
+            // --- tip bending ---
+            if (straighten)
+                articulation = Mathf.MoveTowards(articulation, 0f, articulationSpeed * dt);
+            else
+                articulation = Mathf.Clamp(articulation + bend * articulationSpeed * mult * dt,
+                                           -maxArticulation, maxArticulation);
 
             ApplyPose();
         }
 
         void ApplyPose()
         {
-            Vector3 p;
-            Quaternion r;
-            path.Sample(depth, out p, out r);
-            Quaternion tipRot = r * Quaternion.AngleAxis(rollDeg, Vector3.forward);
-            tip.SetPositionAndRotation(p, tipRot);
+            float Lb = Mathf.Max(0.005f, bendLength);
 
-            if (!Mathf.Approximately(depth, lastShaftDepth))
+            // Where the bending section starts (on the centerline) and its orientation incl. roll.
+            Vector3 basePos;
+            Quaternion baseRot;
+            path.Sample(depth - Lb, out basePos, out baseRot);
+            Quaternion baseRolled = baseRot * Quaternion.AngleAxis(rollDeg, Vector3.forward);
+
+            Vector3 tipPos;
+            Quaternion tipRot;
+            ScopeKinematics.BendPose(basePos, baseRolled, Lb, articulation, Lb, out tipPos, out tipRot);
+            tip.SetPositionAndRotation(tipPos, tipRot);
+
+            if (depth != lastDepth || articulation != lastArt || rollDeg != lastRoll)
             {
-                shaft.Rebuild(path, depth);
-                lastShaftDepth = depth;
+                shaft.Rebuild(path, depth, Lb, articulation, rollDeg);
+                lastDepth = depth;
+                lastArt = articulation;
+                lastRoll = rollDeg;
             }
 
             Vector3 entryPos;
@@ -121,10 +154,10 @@ namespace SurgiTwin.Simulation.Instruments
             {
                 position = entryPos,
                 rotation = entryRot,
-                tipPosition = p,
+                tipPosition = tipPos,
                 tipRotation = tipRot,
                 insertionDepth = depth,
-                articulation = 0f,          // tip bending arrives in Step 4
+                articulation = articulation,
                 isActive = isActive
             };
         }
@@ -189,10 +222,10 @@ namespace SurgiTwin.Simulation.Instruments
         void OnGUI()
         {
             if (!showDebugHud || !Application.isPlaying) return;
-            GUI.Label(new Rect(10, 10, 700, 60),
-                string.Format("Scope   depth {0:F1} / {1:F1} cm    roll {2:F0} deg    speed {3:F1} cm/s\n" +
-                              "W/S advance-withdraw    A/D roll    Shift fine    Space stop",
-                              depth * 100f, MaxDepth * 100f, rollDeg, speed * 100f));
+            GUI.Label(new Rect(10, 10, 800, 80),
+                string.Format("Scope   depth {0:F1} / {1:F1} cm    roll {2:F0} deg    bend {3:F0} deg    speed {4:F1} cm/s\n" +
+                              "W/S advance-withdraw    A/D roll    Up/Down bend tip    C straighten    Shift fine    Space stop",
+                              depth * 100f, MaxDepth * 100f, rollDeg, articulation, speed * 100f));
         }
     }
 }

@@ -1,24 +1,26 @@
+using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
+using SurgiTwin.Simulation.Navigation;
 
 namespace SurgiTwin.Simulation.Instruments
 {
     /// <summary>
-    /// Draws the scope shaft as a thin tube that follows the centerline,
-    /// from (depth - visibleLength) up to the tip. Rebuilt by ScopeController when depth changes.
+    /// Draws the scope: a straight shaft that follows the centerline, then a bending section.
+    /// Rebuilt by ScopeController whenever depth, articulation or roll changes.
     /// </summary>
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public class ScopeShaftMesh : MonoBehaviour
     {
         public float radius = 0.0014f;          // 2.8 mm diameter
         [Range(6, 48)] public int sides = 16;
-        public float visibleLength = 0.30f;     // 30 cm of shaft is drawn
-        [Range(8, 200)] public int rings = 64;
+        public float visibleLength = 0.30f;     // total drawn length (straight part + bending section)
+        [Range(8, 200)] public int straightRings = 48;
+        [Range(4, 64)] public int bendRings = 24;
 
         Mesh mesh;
         Vector3[] verts;
         int[] tris;
-        int builtSides = -1, builtRings = -1;
+        int builtSides = -1, builtStraight = -1, builtBend = -1;
 
         void Awake()
         {
@@ -36,7 +38,7 @@ namespace SurgiTwin.Simulation.Instruments
             if (mesh != null) Destroy(mesh);
         }
 
-        public void Rebuild(Navigation.CenterlinePath path, float depth)
+        public void Rebuild(CenterlinePath path, float depth, float bendLength, float articulationDeg, float rollDeg)
         {
             if (mesh == null)
             {
@@ -46,30 +48,54 @@ namespace SurgiTwin.Simulation.Instruments
             }
 
             int S = Mathf.Max(6, sides);
-            int R = Mathf.Max(2, rings);
+            int Rs = Mathf.Max(2, straightRings);
+            int Rb = Mathf.Max(2, bendRings);
+            int R = Rs + Rb;
             int ringVerts = (R + 1) * S;
-            int capStart = ringVerts;          // S cap-ring vertices, then 1 centre vertex
+            int capStart = ringVerts;           // S cap-ring vertices, then 1 centre vertex
             int total = ringVerts + S + 1;
 
-            bool topologyChanged = verts == null || builtSides != S || builtRings != R;
+            bool topologyChanged = verts == null || builtSides != S || builtStraight != Rs || builtBend != Rb;
             if (topologyChanged)
             {
                 verts = new Vector3[total];
                 tris = BuildTriangles(S, R, capStart);
                 builtSides = S;
-                builtRings = R;
+                builtStraight = Rs;
+                builtBend = Rb;
                 mesh.Clear();
             }
 
-            float d1 = depth;
-            float d0 = depth - Mathf.Max(0.01f, visibleLength);
+            float Lb = Mathf.Max(0.005f, bendLength);
+            float Lv = Mathf.Max(visibleLength, Lb + 0.01f);
+            float Ls = Lv - Lb;                 // straight part length
+            float db = depth - Lb;              // path distance where the bending section starts
+            float d0 = db - Ls;                 // path distance of the first drawn ring
 
+            Quaternion rollQ = Quaternion.AngleAxis(rollDeg, Vector3.forward);
+
+            Vector3 basePos;
+            Quaternion baseRot;
+            path.Sample(db, out basePos, out baseRot);
+            Quaternion baseRolled = baseRot * rollQ;
+
+            Vector3 lastCentre = basePos;
             for (int i = 0; i <= R; i++)
             {
-                float d = Mathf.Lerp(d0, d1, (float)i / R);
                 Vector3 p;
                 Quaternion q;
-                path.Sample(d, out p, out q);
+                if (i <= Rs)
+                {
+                    float d = d0 + Ls * i / Rs;
+                    path.Sample(d, out p, out q);
+                    q = q * rollQ;
+                }
+                else
+                {
+                    float s = Lb * (i - Rs) / Rb;
+                    ScopeKinematics.BendPose(basePos, baseRolled, Lb, articulationDeg, s, out p, out q);
+                }
+
                 Vector3 right = q * Vector3.right;
                 Vector3 up = q * Vector3.up;
 
@@ -81,8 +107,9 @@ namespace SurgiTwin.Simulation.Instruments
                     verts[i * S + j] = local;
                     if (i == R) verts[capStart + j] = local;
                 }
-                if (i == R) verts[capStart + S] = transform.InverseTransformPoint(p);
+                lastCentre = p;
             }
+            verts[capStart + S] = transform.InverseTransformPoint(lastCentre);
 
             mesh.SetVertices(verts);
             if (topologyChanged) mesh.SetTriangles(tris, 0);
@@ -92,7 +119,7 @@ namespace SurgiTwin.Simulation.Instruments
 
         static int[] BuildTriangles(int S, int R, int capStart)
         {
-            var t = new System.Collections.Generic.List<int>();
+            var t = new List<int>();
             for (int i = 0; i < R; i++)
             {
                 for (int j = 0; j < S; j++)
