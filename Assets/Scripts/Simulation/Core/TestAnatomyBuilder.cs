@@ -93,9 +93,19 @@ namespace SurgiTwin.Simulation.Core
             if (centerline == null) centerline = gameObject.AddComponent<CenterlinePath>();
             var scopePath = new List<Vector3>(ureterPts) { pelvisCenter };
             centerline.SetLocalPoints(scopePath);
-         #if UNITY_EDITOR
+            // ---------- Path network: main path + one path per calyx (added in Step 5) ----------
+            var network = GetComponent<PathNetwork>();
+            if (network == null) network = gameObject.AddComponent<PathNetwork>();
+            network.trunk = centerline;
+            network.branches = new List<CenterlinePath>();
+            network.branchNames = new List<string>();
+            network.junctionIndex = ureterPts.Count;      // index of the pelvis centre point
+#if UNITY_EDITOR
+            EditorUtility.SetDirty(network);
+#endif
+#if UNITY_EDITOR
             EditorUtility.SetDirty(centerline);
-         #endif
+#endif
 
             MakePart("Ureter", BuildTube(ureterPts, ureterRadii, "Ureter"), wallMat, anatomyLayer, Vector3.zero);
             MakePart("RenalPelvis", SaveMesh(BuildHoledSphere(pelvisRadius, openings), "RenalPelvis"),
@@ -119,6 +129,16 @@ namespace SurgiTwin.Simulation.Core
                     rad.Add(calyxRadius * mult[k]);
                 }
                 MakePart(CalyxNames[i], BuildTube(pts, rad, CalyxNames[i]), wallMat, anatomyLayer, Vector3.zero);
+
+                // ---------- Branch path: ureter -> pelvis centre -> this calyx (added in Step 5) ----------
+                var branchPts = new List<Vector3>(scopePath);
+                branchPts.AddRange(pts);
+                var branchGo = new GameObject("Path_" + CalyxNames[i]);
+                branchGo.transform.SetParent(transform, false);
+                var branchPath = branchGo.AddComponent<CenterlinePath>();
+                branchPath.SetLocalPoints(branchPts);
+                network.branches.Add(branchPath);
+                network.branchNames.Add(CalyxNames[i].Replace("Calyx_", ""));
 
                 if (i == stoneCalyxIndex)
                     stonePos = start + dir * 0.014f + Vector3.down * 0.0015f;

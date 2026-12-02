@@ -5,8 +5,8 @@ using SurgiTwin.Simulation.Navigation;
 namespace SurgiTwin.Simulation.Instruments
 {
     /// <summary>
-    /// Draws the scope: a straight shaft that follows the centerline, then a bending section.
-    /// Rebuilt by ScopeController whenever depth, articulation or roll changes.
+    /// Draws the scope: a straight shaft that follows the centerline, then the bending section
+    /// (whose points are computed by ScopeKinematics and passed in by ScopeController).
     /// </summary>
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public class ScopeShaftMesh : MonoBehaviour
@@ -16,6 +16,9 @@ namespace SurgiTwin.Simulation.Instruments
         public float visibleLength = 0.30f;     // total drawn length (straight part + bending section)
         [Range(8, 200)] public int straightRings = 48;
         [Range(4, 64)] public int bendRings = 24;
+
+        /// <summary>Number of steps the bending section is divided into.</summary>
+        public int BendRings { get { return Mathf.Max(2, bendRings); } }
 
         Mesh mesh;
         Vector3[] verts;
@@ -38,8 +41,12 @@ namespace SurgiTwin.Simulation.Instruments
             if (mesh != null) Destroy(mesh);
         }
 
-        public void Rebuild(CenterlinePath path, float depth, float bendLength, float articulationDeg, float rollDeg)
+        public void Rebuild(CenterlinePath path, float depth, float bendLength, float rollDeg,
+                            Vector3[] bendPos, Quaternion[] bendRot)
         {
+            int Rb = BendRings;
+            if (bendPos == null || bendRot == null || bendPos.Length < Rb + 1 || bendRot.Length < Rb + 1) return;
+
             if (mesh == null)
             {
                 mesh = new Mesh { name = "ScopeShaft" };
@@ -49,7 +56,6 @@ namespace SurgiTwin.Simulation.Instruments
 
             int S = Mathf.Max(6, sides);
             int Rs = Mathf.Max(2, straightRings);
-            int Rb = Mathf.Max(2, bendRings);
             int R = Rs + Rb;
             int ringVerts = (R + 1) * S;
             int capStart = ringVerts;           // S cap-ring vertices, then 1 centre vertex
@@ -74,12 +80,7 @@ namespace SurgiTwin.Simulation.Instruments
 
             Quaternion rollQ = Quaternion.AngleAxis(rollDeg, Vector3.forward);
 
-            Vector3 basePos;
-            Quaternion baseRot;
-            path.Sample(db, out basePos, out baseRot);
-            Quaternion baseRolled = baseRot * rollQ;
-
-            Vector3 lastCentre = basePos;
+            Vector3 lastCentre = Vector3.zero;
             for (int i = 0; i <= R; i++)
             {
                 Vector3 p;
@@ -92,8 +93,8 @@ namespace SurgiTwin.Simulation.Instruments
                 }
                 else
                 {
-                    float s = Lb * (i - Rs) / Rb;
-                    ScopeKinematics.BendPose(basePos, baseRolled, Lb, articulationDeg, s, out p, out q);
+                    p = bendPos[i - Rs];
+                    q = bendRot[i - Rs];
                 }
 
                 Vector3 right = q * Vector3.right;

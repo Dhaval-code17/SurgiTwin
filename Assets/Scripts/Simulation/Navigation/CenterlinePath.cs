@@ -29,6 +29,16 @@ namespace SurgiTwin.Simulation.Navigation
             }
         }
 
+        /// <summary>Path distance at which the given control point lies.</summary>
+        public float ControlPointDistance(int controlIndex)
+        {
+            EnsureBuilt();
+            if (cum == null || localPoints == null || localPoints.Count == 0) return 0f;
+            int spp = Mathf.Max(2, samplesPerSegment);
+            int i = Mathf.Clamp(controlIndex, 0, localPoints.Count - 1);
+            int k = Mathf.Clamp(i * spp, 0, cum.Length - 1);
+            return cum[k];
+        }
         void OnValidate() { built = false; }
 
         public void SetLocalPoints(List<Vector3> points)
