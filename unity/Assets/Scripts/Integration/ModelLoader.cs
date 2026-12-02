@@ -131,7 +131,7 @@ namespace SurgiTwin.Integration
                     ? parsedUri
                     : null;
 
-                bool loaded = await gltf.LoadGltfBinary(glbData, sourceUri);
+                bool loaded = await gltf.Load(glbData, sourceUri);
                 if (this == null)
                 {
                     gltf.Dispose();
