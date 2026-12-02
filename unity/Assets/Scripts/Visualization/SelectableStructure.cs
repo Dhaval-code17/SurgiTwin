@@ -22,5 +22,14 @@ namespace SurgiTwin.Visualization
         /// Free-text type descriptor for the structure.
         /// </summary>
         public string StructureType => structureType;
+
+        /// <summary>
+        /// Configures the display name and structure type for this structure.
+        /// </summary>
+        public void Configure(string displayName, string structureType)
+        {
+            this.displayName = displayName;
+            this.structureType = structureType;
+        }
     }
 }
