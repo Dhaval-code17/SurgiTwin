@@ -18,6 +18,9 @@ namespace SurgiTwin.Visualization
 
         private readonly List<SelectableStructure> structures = new List<SelectableStructure>();
         private readonly List<Renderer> reusableRenderers = new List<Renderer>();
+        private readonly Dictionary<SelectableStructure, List<Collider>> selectionColliders =
+            new Dictionary<SelectableStructure, List<Collider>>();
+        private readonly List<SelectableStructure> staleColliderKeys = new List<SelectableStructure>();
 
         /// <summary>
         /// Currently active structures tracked by this registry.
@@ -35,6 +38,11 @@ namespace SurgiTwin.Visualization
         /// Invoked when structures are registered, cleared, or destroyed.
         /// </summary>
         public event Action StructuresChanged;
+
+        /// <summary>
+        /// Invoked when a structure's visibility is changed via <see cref="SetVisible"/> or <see cref="ShowAll"/>.
+        /// </summary>
+        public event Action<SelectableStructure, bool> VisibilityChanged;
 
         private void OnEnable()
         {
@@ -58,7 +66,33 @@ namespace SurgiTwin.Visualization
         }
 
         /// <summary>
-        /// Toggles all Renderers belonging to the given structure.
+        /// Returns whether the given structure currently has any enabled Renderers.
+        /// </summary>
+        public bool IsVisible(SelectableStructure s)
+        {
+            if (s == null)
+            {
+                return false;
+            }
+
+            reusableRenderers.Clear();
+            s.GetComponentsInChildren(true, reusableRenderers);
+            bool anyEnabled = false;
+            for (int i = 0; i < reusableRenderers.Count; i++)
+            {
+                Renderer targetRenderer = reusableRenderers[i];
+                if (targetRenderer != null && targetRenderer.enabled)
+                {
+                    anyEnabled = true;
+                    break;
+                }
+            }
+            reusableRenderers.Clear();
+            return anyEnabled;
+        }
+
+        /// <summary>
+        /// Toggles all Renderers and registry-managed selection colliders belonging to the given structure.
         /// </summary>
         public void SetVisible(SelectableStructure structure, bool visible)
         {
@@ -78,6 +112,20 @@ namespace SurgiTwin.Visualization
                 }
             }
             reusableRenderers.Clear();
+
+            if (selectionColliders.TryGetValue(structure, out List<Collider> colliders))
+            {
+                for (int i = 0; i < colliders.Count; i++)
+                {
+                    Collider col = colliders[i];
+                    if (col != null)
+                    {
+                        col.enabled = visible;
+                    }
+                }
+            }
+
+            VisibilityChanged?.Invoke(structure, visible);
         }
 
         /// <summary>
@@ -110,7 +158,7 @@ namespace SurgiTwin.Visualization
             }
             structure.Configure(displayName, structureType);
 
-            EnsureSelectionColliders(root);
+            EnsureSelectionColliders(structure, root);
 
             if (!structures.Contains(structure))
             {
@@ -119,9 +167,15 @@ namespace SurgiTwin.Visualization
             }
         }
 
-        private void EnsureSelectionColliders(GameObject root)
+        private void EnsureSelectionColliders(SelectableStructure structure, GameObject root)
         {
             // Member 4 owns simulation collision geometry; these colliders are for selection only.
+            if (!selectionColliders.TryGetValue(structure, out List<Collider> trackedColliders))
+            {
+                trackedColliders = new List<Collider>();
+                selectionColliders[structure] = trackedColliders;
+            }
+
             reusableRenderers.Clear();
             root.GetComponentsInChildren(true, reusableRenderers);
 
@@ -149,31 +203,33 @@ namespace SurgiTwin.Visualization
                     {
                         MeshCollider meshCollider = targetRenderer.gameObject.AddComponent<MeshCollider>();
                         meshCollider.sharedMesh = mesh;
+                        trackedColliders.Add(meshCollider);
                     }
                     else
                     {
                         Debug.LogWarning(
                             $"StructureRegistry: Mesh '{mesh.name}' on '{targetRenderer.name}' is not readable; adding a selection-only BoxCollider fitted to renderer bounds instead.",
                             targetRenderer);
-                        AddFittedBoxCollider(targetRenderer);
+                        trackedColliders.Add(AddFittedBoxCollider(targetRenderer));
                     }
                 }
                 else
                 {
-                    AddFittedBoxCollider(targetRenderer);
+                    trackedColliders.Add(AddFittedBoxCollider(targetRenderer));
                 }
             }
 
             reusableRenderers.Clear();
         }
 
-        private void AddFittedBoxCollider(Renderer targetRenderer)
+        private BoxCollider AddFittedBoxCollider(Renderer targetRenderer)
         {
             // Member 4 owns simulation collision geometry; these colliders are for selection only.
             BoxCollider boxCollider = targetRenderer.gameObject.AddComponent<BoxCollider>();
             Bounds localBounds = targetRenderer.localBounds;
             boxCollider.center = localBounds.center;
             boxCollider.size = localBounds.size;
+            return boxCollider;
         }
 
         private void PruneInvalidEntries()
@@ -185,9 +241,31 @@ namespace SurgiTwin.Visualization
                 SelectableStructure entry = structures[i];
                 if (entry == null || !IsInLoadedRoots(entry.gameObject))
                 {
+                    if (!ReferenceEquals(entry, null))
+                    {
+                        selectionColliders.Remove(entry);
+                    }
                     structures.RemoveAt(i);
                     changed = true;
                 }
+            }
+
+            if (selectionColliders.Count > structures.Count)
+            {
+                staleColliderKeys.Clear();
+                foreach (SelectableStructure key in selectionColliders.Keys)
+                {
+                    if (key == null || !IsInLoadedRoots(key.gameObject))
+                    {
+                        staleColliderKeys.Add(key);
+                    }
+                }
+
+                for (int i = 0; i < staleColliderKeys.Count; i++)
+                {
+                    selectionColliders.Remove(staleColliderKeys[i]);
+                }
+                staleColliderKeys.Clear();
             }
 
             if (changed)
