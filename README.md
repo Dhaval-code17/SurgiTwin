@@ -57,3 +57,11 @@ To pull the video files after cloning:
 ```bash
 git lfs pull
 ```
+
+## Overall Progress Summary (10/14 Done, 4 Partial)
+- **Environment & AI Setup (Done):** PyTorch and MONAI are configured and verified, including a working MONAI 3D U-Net training pipeline (smoke-tested on synthetic data).
+- **Kidney Segmentation (Done on 1 real case, unvalidated):** TotalSegmentator is integrated and has been run on a real CT scan to segment both left and right kidneys with plausibility and side checks passing; clinical validation against human reference annotations is still pending.
+- **Stone & Urinary Structure Segmentation (Partial):** An HU-threshold baseline and MONAI training code exist for kidney stones, and a classical excretory-phase extractor with a visibility gate exists for the collecting system (ureter, pelvis, calyces). Real-world validation requires annotated real CT datasets and a GPU.
+- **3D Slicer Correction Workflow (Partial):** Ingest, diff, provenance, and refusal-rule tooling for expert mask corrections is implemented and tested on simulated edits; the Slicer GUI scripts remain untested inside 3D Slicer.
+- **3D Mesh Reconstruction & Validation (Done):** VTK/PyVista marching-cubes meshing with Taubin smoothing, Trimesh decimation, volume preservation, exact rotated-affine handling, field-of-view edge capping, and Trimesh quality/watertightness validation.
+- **Export, Evaluation & Tests (Done):** Exports Khronos-validated `.glb` models with `metadata.json` and `centerlines.json` manifests into `patient_model.zip` (accepted by Member 1's upload API; Unity import by Member 3 pending), backed by segmentation evaluation tooling and 70 automated tests.
