@@ -48,3 +48,12 @@ then `python tools/segment_kidneys.py --ct <processed>/ct_volume.nii.gz --out <t
 ## Layout
 `surgitwin_recon/` library - `tools/` command-line tools (+ `tools/slicer/` UNTESTED Slicer scripts) - `docs/` contracts 01-04 and
 notes 05-08 - `schemas/` - `env/` - `evidence/` real-run outputs - `examples/` - `tests/`
+
+## Demo Videos (Git LFS)
+- `3D Kidney (Unity Video) Uptill Stone Break Part.mp4` — 3D kidney Unity reconstruction up to the stone-break simulation
+- `Upgraded UI Video SurgiTwin.mp4` — Upgraded SurgiTwin UI walkthrough
+
+To pull the video files after cloning:
+```bash
+git lfs pull
+```
