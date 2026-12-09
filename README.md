@@ -65,3 +65,5 @@ git lfs pull
 - **3D Slicer Correction Workflow (Partial):** Ingest, diff, provenance, and refusal-rule tooling for expert mask corrections is implemented and tested on simulated edits; the Slicer GUI scripts remain untested inside 3D Slicer.
 - **3D Mesh Reconstruction & Validation (Done):** VTK/PyVista marching-cubes meshing with Taubin smoothing, Trimesh decimation, volume preservation, exact rotated-affine handling, field-of-view edge capping, and Trimesh quality/watertightness validation.
 - **Export, Evaluation & Tests (Done):** Exports Khronos-validated `.glb` models with `metadata.json` and `centerlines.json` manifests into `patient_model.zip` (accepted by Member 1's upload API; Unity import by Member 3 pending), backed by segmentation evaluation tooling and 70 automated tests.
+
+> Note: These parts were discussed together in the group and then worked on.
